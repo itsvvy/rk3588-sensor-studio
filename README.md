@@ -6,9 +6,16 @@ portable software distribution.
 
 ## Repository scope
 
-- `start_sensor_studio.sh`: unified launcher entry point.
-- `sensor_studio/`: preview, recording, session management, IMU Zarr logging,
-  CIS GStreamer pipeline, and the native DVS preview callback.
+- `start_sensor_studio.sh`: original v1 launcher entry point.
+- `sensor_studio/`: original v1 application, preserved from the accepted
+  baseline.
+- `start_sensor_studio_v2.sh`: independent synchronized-recording launcher.
+- `sensor_studio_v2/`: optimized v2 application with preroll, common-window
+  validation, source-level CIS timing, and asynchronous IMU storage.
+- `start_sensor_studio_v3.sh`: dual-DVS unified launcher.
+- `sensor_studio_v3/`: v3 application with hardware-synchronized DVS
+  Master/Slave capture, two RAW outputs, CIS preview/recording, IMU recording,
+  and the v2 software-coordinated common window.
 - `tests/`: CPU-only unit tests for controller behavior and the native frame
   builder.
 - `environment/requirements.txt`: Python environment snapshot from the RK3588.
@@ -48,6 +55,46 @@ The DVS manifest count matches the event count reported by
 `metavision_file_info` for the recorded RAW stream. The launcher resets DVS
 counters when recording starts so each manifest describes the recording
 session.
+
+### `2026-11-19_18-42-46`
+
+First retained synchronized-recording validation capture from v2.
+
+- Status: `complete`
+- Synchronization window: `valid: true`
+- DVS RAW: 3,214,456 events over 5.132713 seconds
+- CIS: 2,560x720 H.264, 25 fps, 129 recorded and decoded frames
+- IMU: 1,035 accel, 1,034 gyro, and 1,035 angle samples
+- IMU reconnects: 0
+- IMU timestamp gaps above 20 ms: 0
+- Common window: approximately 4.633 seconds
+- Output size: approximately 22 MB
+
+See [the session notes](2026-11-19_18-42-46/NOTES.md),
+`sync/window.json`, and `manifest.json` for synchronization and stream
+details. This session remains experimental and does not change the accepted
+`main` baseline. See
+[the v1/v2 synchronization comparison](sensor_studio_v2/SYNC_COMPARISON.md)
+for mechanism and measured-performance details.
+
+### `2026-11-22_21-52-38`
+
+First retained v3 dual-DVS unified-recording validation.
+
+- Status: `complete`
+- Synchronization window: `valid: true`
+- DVS Slave: 1,875,546 decoded events over 5.077 seconds
+- DVS Master: 1,502,336 decoded events over 5.070 seconds
+- CIS: 2,560x720 H.264, 25 fps, 127 timestamp rows and 127 decoded frames
+- IMU: 1,020 accel and 1,019 gyro/angle samples
+- IMU reconnects: 0
+- Common window: 4.551544 seconds, about 1.299 ms shorter than expected
+
+The DVS devices use OpenEB hardware Master/Slave synchronization. CIS, IMU, and
+the DVS pair are combined through the v2-style software-coordinated preroll and
+common host-time window. See
+[`sensor_studio_v3/README.md`](sensor_studio_v3/README.md) and the session
+manifest for details.
 
 ### OpenEB event-tool compatibility analysis
 
