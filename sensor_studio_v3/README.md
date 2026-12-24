@@ -20,9 +20,9 @@ cd /home/astri
 ./start_sensor_studio_v3.sh
 ```
 
-The UI shows the DVS slave on the left and master on the right. Pressing SPACE
-starts one unified recording session. Q or Escape stops all sources, writes the
-session metadata, and exits.
+The UI shows the physical left-eye DVS master on the left and the physical
+right-eye DVS slave on the right. Pressing SPACE starts one unified recording
+session. Q or Escape stops all sources, writes the session metadata, and exits.
 
 ## Preview-only validation
 

@@ -85,18 +85,18 @@ class StudioWindow:
         panels = [
             (
                 (16, 16, 372, 416),
-                "DVS SLAVE",
-                getattr(dvs, "slave_serial", ""),
-                slave_frame,
+                "DVS LEFT / MASTER",
+                getattr(dvs, "master_serial", ""),
+                master_frame,
             )
         ]
-        if master_frame is not None:
+        if slave_frame is not None:
             panels.append(
                 (
                     (388, 16, 744, 416),
-                    "DVS MASTER",
-                    getattr(dvs, "master_serial", ""),
-                    master_frame,
+                    "DVS RIGHT / SLAVE",
+                    getattr(dvs, "slave_serial", ""),
+                    slave_frame,
                 )
             )
         for box, title, serial, frame in panels:
