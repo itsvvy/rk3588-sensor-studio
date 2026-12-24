@@ -1,7 +1,8 @@
 # Synchronized Recording Optimization
 
-Status: experimental. Do not merge into `main` without another hardware-review
-decision.
+Status: accepted for `main` after hardware-review validation. The v2
+application remains available for single-DVS modules; v3 extends the same
+session design with a hardware-synchronized dual-DVS source.
 
 ## Implemented
 
