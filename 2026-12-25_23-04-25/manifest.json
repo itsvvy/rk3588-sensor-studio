@@ -1,0 +1,257 @@
+{
+  "schema_version": 3,
+  "session_id": "2026-12-25_23-04-25",
+  "session_dir": "/home/astri/2026-12-25_23-04-25",
+  "synthetic": false,
+  "name": null,
+  "status": "complete",
+  "created_at_utc": "2026-12-25T15:04:25.472762+00:00",
+  "started_at_utc": "2026-12-25T15:04:25.992492+00:00",
+  "ended_at_utc": "2026-12-25T15:04:34.128893+00:00",
+  "start_monotonic_ns": 11086859907213,
+  "start_unix_ns": 1798211065992492561,
+  "created_monotonic_ns": 11086340178319,
+  "created_unix_ns": 1798211065472761917,
+  "end_monotonic_ns": 11094996310702,
+  "end_unix_ns": 1798211074128892841,
+  "config": {
+    "backend": "hardware",
+    "dvs_master_serial": "2629600159",
+    "dvs_slave_serial": "2629600155",
+    "dvs_sync_delay_seconds": 1.5,
+    "dvs_event_rate": 0,
+    "dvs_backend": "auto",
+    "dvs_trail_filter": "trail",
+    "dvs_trail_threshold_us": 20000,
+    "cis_device": "/dev/v4l/by-id/usb-USB_Camera_USB_Camera_01.00.00-video-index0",
+    "cis_mode": "2560x720 JPEG @ 25fps -> H.264 MKV",
+    "imu_device": "/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0",
+    "imu_baud": 115200,
+    "sync_preroll_seconds": 0.5,
+    "cis_preview": false,
+    "startup_settle_seconds": 0.5
+  },
+  "files": {
+    "dvs_slave": {
+      "path": "dvs/slave.raw",
+      "exists": true,
+      "size_bytes": 44190340
+    },
+    "dvs_master": {
+      "path": "dvs/master.raw",
+      "exists": true,
+      "size_bytes": 37531740
+    },
+    "cis": {
+      "path": "cis/stereo.mkv",
+      "exists": true,
+      "size_bytes": 6085670
+    },
+    "cis_frames": {
+      "path": "cis/frames.csv",
+      "exists": true,
+      "size_bytes": 11227
+    },
+    "imu": {
+      "path": "imu/imu.zarr",
+      "exists": true,
+      "size_bytes": null
+    },
+    "clock_anchors": {
+      "path": "sync/clock_anchors.csv",
+      "exists": true,
+      "size_bytes": 1850
+    },
+    "sync_window": {
+      "path": "sync/window.json",
+      "exists": true,
+      "size_bytes": 1129
+    }
+  },
+  "streams": {
+    "dvs": {
+      "ready": true,
+      "error": null,
+      "hardware_sync": true,
+      "sync_mode": "hardware_master_slave",
+      "master_serial": "2629600159",
+      "slave_serial": "2629600155",
+      "events": 9151636,
+      "first_host_monotonic_ns": 11086346351911,
+      "last_host_monotonic_ns": 11094998404343,
+      "preview_sync": {
+        "mode": "hardware_master_slave",
+        "valid": true,
+        "roles_correct": true,
+        "both_positive": true,
+        "both_active": true,
+        "timestamps_aligned": true,
+        "timestamp_delta_us": 10006,
+        "timestamp_tolerance_us": 250000,
+        "sync_delay_seconds": 1.5,
+        "slave": {
+          "role": "slave",
+          "serial": "2629600155",
+          "sync_mode": "slave",
+          "ready": true,
+          "events": 4996653,
+          "last_device_t_us": 29939997,
+          "first_positive_device_t_us": 9993,
+          "first_host_monotonic_ns": 11065069386609,
+          "last_host_monotonic_ns": 11095005866550
+        },
+        "master": {
+          "role": "master",
+          "serial": "2629600159",
+          "sync_mode": "master",
+          "ready": true,
+          "events": 4154983,
+          "last_device_t_us": 29929991,
+          "first_positive_device_t_us": 5889,
+          "first_host_monotonic_ns": 11065065617579,
+          "last_host_monotonic_ns": 11094991692324
+        }
+      },
+      "substreams": {
+        "dvs_slave": {
+          "ready": true,
+          "error": null,
+          "width": 320,
+          "height": 320,
+          "event_slices": 16163,
+          "events": 4996653,
+          "last_device_t_us": 29939997,
+          "first_positive_device_t_us": 9993,
+          "preview_first_host_monotonic_ns": 11065069386609,
+          "preview_last_host_monotonic_ns": 11095005866550,
+          "first_host_monotonic_ns": 11086345399884,
+          "last_host_monotonic_ns": 11095007785186,
+          "role": "slave",
+          "serial": "2629600155",
+          "stream_name": "dvs_slave",
+          "sync_mode": "slave",
+          "transport": "openeb_hal_native_callback",
+          "preview_backend": "native",
+          "event_rate_limit": 0,
+          "trail_filter_requested": true,
+          "trail_filter_status": "enabled",
+          "trail_filter_threshold_us": 20000
+        },
+        "dvs_master": {
+          "ready": true,
+          "error": null,
+          "width": 320,
+          "height": 320,
+          "event_slices": 13507,
+          "events": 4154983,
+          "last_device_t_us": 29929991,
+          "first_positive_device_t_us": 5889,
+          "preview_first_host_monotonic_ns": 11065065617579,
+          "preview_last_host_monotonic_ns": 11094991692324,
+          "first_host_monotonic_ns": 11086346351911,
+          "last_host_monotonic_ns": 11094998404343,
+          "role": "master",
+          "serial": "2629600159",
+          "stream_name": "dvs_master",
+          "sync_mode": "master",
+          "transport": "openeb_hal_native_callback",
+          "preview_backend": "native",
+          "event_rate_limit": 0,
+          "trail_filter_requested": true,
+          "trail_filter_status": "enabled",
+          "trail_filter_threshold_us": 20000
+        }
+      }
+    },
+    "cis": {
+      "ready": true,
+      "error": null,
+      "synthetic": false,
+      "width": 2560,
+      "height": 720,
+      "fps": 25,
+      "preview": false,
+      "preview_frames": 795,
+      "recorded_frames": 217,
+      "last_pts_ns": 33441036474,
+      "first_host_monotonic_ns": 11086365411994,
+      "last_host_monotonic_ns": 11094994019305,
+      "timestamp_point": "post_decode_timestamp_branch",
+      "encoder": "mpph264enc",
+      "decoder": "mppjpegdec"
+    },
+    "imu": {
+      "ready": true,
+      "error": null,
+      "synthetic": false,
+      "device": "/dev/serial/by-id/usb-1a86_USB_Serial-if00-port0",
+      "baudrate": 115200,
+      "counts": {
+        "accel": 1736,
+        "gyro": 1736,
+        "angle": 1736
+      },
+      "received_counts": {
+        "accel": 6404,
+        "gyro": 6404,
+        "angle": 6404
+      },
+      "reconnects": 0,
+      "first_host_monotonic_ns": 11086344191183,
+      "last_host_monotonic_ns": 11095008036318,
+      "writer": "threaded_queue",
+      "writer_metrics": {
+        "queued_batches": 0,
+        "max_queued_batches": 1,
+        "written_batches": 11
+      }
+    }
+  },
+  "clock_anchor": {
+    "monotonic_ns": 11086859907213,
+    "unix_ns": 1798211065992492561
+  },
+  "synchronization": {
+    "schema_version": 2,
+    "mode": "mixed_hardware_software",
+    "hardware_trigger": false,
+    "dvs_hardware_sync": true,
+    "preroll_seconds": 0.5,
+    "planned_start_monotonic_ns": 11086859907213,
+    "stop_request_monotonic_ns": 11094996310702,
+    "stop_request_unix_ns": 1798211074128892841,
+    "common_start_monotonic_ns": 11086859907213,
+    "common_end_monotonic_ns": 11094994019305,
+    "common_duration_ns": 8134112092,
+    "expected_common_duration_ns": 8136403489,
+    "coverage_tolerance_ns": 500000000,
+    "valid": true,
+    "uncovered_streams": [],
+    "stream_ranges": {
+      "dvs_slave": {
+        "first_host_monotonic_ns": 11086345399884,
+        "last_host_monotonic_ns": 11095007785186
+      },
+      "dvs_master": {
+        "first_host_monotonic_ns": 11086346351911,
+        "last_host_monotonic_ns": 11094998404343
+      },
+      "cis": {
+        "first_host_monotonic_ns": 11086365411994,
+        "last_host_monotonic_ns": 11094994019305
+      },
+      "imu": {
+        "first_host_monotonic_ns": 11086344191183,
+        "last_host_monotonic_ns": 11095008036318
+      }
+    },
+    "stream_groups": {
+      "dvs": [
+        "dvs_slave",
+        "dvs_master"
+      ]
+    }
+  },
+  "errors": [],
+  "last_error": null
+}

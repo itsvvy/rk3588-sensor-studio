@@ -1,0 +1,22 @@
+{
+  "source_session": "2026-12-26_00-12-18",
+  "trail_filter": "TRAIL 20000 us",
+  "cameras": {
+    "master": {
+      "serial": "2629600159",
+      "duration_s": 10.629995,
+      "mask_50hz_pixels": 553,
+      "mask_50hz_event_removal": 0.7469628447282078,
+      "mask_20hz_pixels": 1087,
+      "mask_20hz_event_removal": 0.8328383859413736
+    },
+    "slave": {
+      "serial": "2629600155",
+      "duration_s": 10.629996,
+      "mask_50hz_pixels": 609,
+      "mask_50hz_event_removal": 0.7054925517376205,
+      "mask_20hz_pixels": 1272,
+      "mask_20hz_event_removal": 0.8058532073543868
+    }
+  }
+}

@@ -16,6 +16,12 @@ portable software distribution.
 - `sensor_studio_v3/`: v3 application with hardware-synchronized DVS
   Master/Slave capture, two RAW outputs, CIS preview/recording, IMU recording,
   and the v2 software-coordinated common window.
+- `start_sensor_studio_v3_trailtest.sh` and
+  `sensor_studio_v3_trailtest/`: v3 experiment variant with hardware
+  `TRAIL 20 ms`, explicit GenX320MP default bias configuration with CLI
+  overrides, per-camera dark-frame hot-pixel masks, and a 3x3 spatial-neighbor
+  cleanup stage in the live preview. The original v3 package remains the
+  accepted baseline.
 - `tests/`: CPU-only unit tests for controller behavior and the native frame
   builder.
 - `environment/requirements.txt`: Python environment snapshot from the RK3588.
@@ -95,6 +101,26 @@ common host-time window. See
 [`sensor_studio_v3/README.md`](sensor_studio_v3/README.md) and the session
 manifest for details.
 
+### `2026-12-25_23-04-25`
+
+Retained hardware capture for the v3 trailtest variant.
+
+- Status: `complete`
+- Hardware DVS `TRAIL 20 ms`: enabled and read back on both cameras
+- DVS Master: 4,154,983 events over approximately 8.650 s
+- DVS Slave: 4,996,653 events over approximately 8.660 s
+- CIS: 2560x720 H.264 at 25 fps, 217 recorded frames
+- IMU: 1,736 written samples for each of accel, gyro, and angle
+- Common synchronization window: valid, approximately 8.134 s
+- Recorded output size: approximately 85 MB
+
+The capture retains the two original RAW streams plus CIS, IMU, clock anchors,
+and common-window metadata. The current trailtest preview applies per-camera
+hot-pixel masks from covered-lens capture `2026-12-26_00-12-18` and a 3x3
+neighbor filter without rewriting recorded RAW. See
+[the session notes](2026-12-25_23-04-25/NOTES.md) and the
+[trailtest README](sensor_studio_v3_trailtest/README.md).
+
 ### OpenEB event-tool compatibility analysis
 
 [`openeb_events_analysis_2026-11-17_15-22-09/`](openeb_events_analysis_2026-11-17_15-22-09/)
@@ -118,6 +144,10 @@ documented in the
 module. Experimental changes should use independent `experiment/...` branches
 and are merged only after the relevant hardware capture succeeds. Existing
 pushed history and branches are not force-rewritten or deleted.
+
+The accepted naming convention uses descriptive suffixes such as
+`_trailtest` or `_noisefix`, because dots are not valid in Python package
+module names. `v3.1` is therefore not used as a package directory suffix.
 
 Large capture files are committed directly while they remain below GitHub's
 per-file limit. Future sessions may use Git LFS or GitHub Releases if the
