@@ -5,10 +5,6 @@ camera module. This local variant enables the sensor-side
 `I_EventTrailFilterModule` in `TRAIL` mode with a 20 ms threshold by default.
 The original `sensor_studio_v3` package is left unchanged.
 
-The `_trailtest` suffix follows the repository's existing package naming
-convention. A version-like `v3.1` is not used because dots are not valid in a
-Python module/package name and would require an unrelated import rename.
-
 ## Hardware
 
 - DVS master: `2629600159`
