@@ -1,0 +1,2 @@
+# Optional live-mapping dependency. Recording-only v3_trailtest does not need it.
+opencv-python-headless>=4.8

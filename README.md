@@ -22,6 +22,10 @@ portable software distribution.
   overrides, per-camera dark-frame hot-pixel masks, and a 3x3 spatial-neighbor
   cleanup stage in the live preview. The original v3 package remains the
   accepted baseline.
+- `start_sensor_studio_v3_mapping.sh` and `sensor_studio_v3_mapping/`:
+  independent trailtest-based experiment. The single
+  `--mapping-direction cis-to-dvs|dvs-to-cis` option opens a second live
+  mapping monitor; omitting it keeps the accepted trailtest path unchanged.
 - `tests/`: CPU-only unit tests for controller behavior and the native frame
   builder.
 - `environment/requirements.txt`: Python environment snapshot from the RK3588.

@@ -1362,6 +1362,7 @@ class CisSource(SourceBase):
         height: int = 720,
         fps: int = 25,
         show_preview: bool = False,
+        capture_latest: bool = False,
     ) -> None:
         super().__init__()
         self.device = device
@@ -1370,9 +1371,17 @@ class CisSource(SourceBase):
         self.height = height
         self.fps = fps
         self.show_preview = show_preview
+        # Optional in-process frame tap for consumers such as the v3 mapping
+        # monitor.  It is deliberately off by default so the accepted
+        # trailtest recording path is unchanged when mapping is not requested.
+        self.capture_latest = capture_latest
         self._pipeline = None
         self._tee = None
         self._preview_sink = None
+        self._capture_sink = None
+        self._latest_frame: np.ndarray | None = None
+        self._latest_frame_sequence = 0
+        self._latest_frame_lock = threading.Lock()
         self._timestamp_probe_id = None
         self._timestamp_pad = None
         self._timestamp_drain_pad = None
@@ -1477,6 +1486,21 @@ class CisSource(SourceBase):
                     [preview_queue, preview_convert, preview_sink],
                     "preview",
                 )
+            if self.capture_latest:
+                capture_queue = self._make("queue", "cis-capture-queue")
+                capture_queue.set_property("max-size-buffers", 2)
+                capture_queue.set_property("leaky", 2)
+                capture_sink = self._make("appsink", "cis-capture")
+                capture_sink.set_property("max-buffers", 1)
+                capture_sink.set_property("drop", True)
+                capture_sink.set_property("sync", False)
+                capture_sink.set_property("emit-signals", True)
+                capture_sink.connect("new-sample", self._on_capture_sample)
+                self._capture_sink = capture_sink
+                self._link_tee_branch(
+                    [capture_queue, capture_sink],
+                    "capture",
+                )
 
             result = self._pipeline.set_state(Gst.State.PLAYING)
             _, state, _ = self._pipeline.get_state(5 * Gst.SECOND)
@@ -1490,6 +1514,12 @@ class CisSource(SourceBase):
             if self.show_preview:
                 log.info(
                     "CIS preview attached at %dx%d via autovideosink",
+                    self.width,
+                    self.height,
+                )
+            if self.capture_latest:
+                log.info(
+                    "CIS in-process frame tap attached at %dx%d",
                     self.width,
                     self.height,
                 )
@@ -1558,6 +1588,39 @@ class CisSource(SourceBase):
             self._set_error(f"CIS帧处理异常: {exc}")
             return self._Gst.PadProbeReturn.DROP
 
+    def _on_capture_sample(self, sink, _user_data=None):
+        """Copy the newest decoded BGR frame for an in-process consumer."""
+
+        try:
+            sample = sink.emit("pull-sample")
+            if sample is None:
+                return self._Gst.FlowReturn.OK
+            buffer = sample.get_buffer()
+            ok, map_info = buffer.map(self._Gst.MapFlags.READ)
+            if not ok:
+                return self._Gst.FlowReturn.OK
+            try:
+                expected = self.width * self.height * 3
+                if map_info.size < expected:
+                    raise RuntimeError(
+                        f"CIS captured buffer is short: {map_info.size} < {expected}"
+                    )
+                frame = np.frombuffer(
+                    map_info.data,
+                    dtype=np.uint8,
+                    count=expected,
+                ).reshape(self.height, self.width, 3).copy()
+            finally:
+                buffer.unmap(map_info)
+            with self._latest_frame_lock:
+                self._latest_frame = frame
+                self._latest_frame_sequence += 1
+            return self._Gst.FlowReturn.OK
+        except Exception as exc:
+            # The tap is a monitor aid; a tap failure must not kill recording.
+            log.warning("CIS captured-frame tap failed: %s", exc)
+            return self._Gst.FlowReturn.OK
+
     def _on_record_buffer(self, _pad, info):
         buffer = info.get_buffer()
         if buffer is None:
@@ -1588,7 +1651,21 @@ class CisSource(SourceBase):
             return self._Gst.PadProbeReturn.DROP
 
     def latest_frame(self) -> np.ndarray | None:
-        return None
+        if not self.capture_latest:
+            return None
+        with self._latest_frame_lock:
+            return None if self._latest_frame is None else self._latest_frame.copy()
+
+    def latest_frame_packet(self) -> tuple[int, np.ndarray | None]:
+        """Return a sequence number and a copy of the newest BGR frame."""
+
+        if not self.capture_latest:
+            return 0, None
+        with self._latest_frame_lock:
+            return (
+                self._latest_frame_sequence,
+                None if self._latest_frame is None else self._latest_frame.copy(),
+            )
 
     def poll(self) -> None:
         if self._pipeline is None or self._Gst is None:
@@ -1791,6 +1868,7 @@ class CisSource(SourceBase):
             ).start()
             self._pipeline = None
         self._preview_sink = None
+        self._capture_sink = None
         self._timestamp_probe_id = None
         self._timestamp_pad = None
         self._timestamp_drain_pad = None
@@ -1805,6 +1883,8 @@ class CisSource(SourceBase):
             "height": self.height,
             "fps": self.fps,
             "preview": self.show_preview,
+            "capture_latest": self.capture_latest,
+            "captured_frames": self._latest_frame_sequence,
             "preview_frames": self._total_frames,
             "recorded_frames": self._record_frame_index,
             "last_pts_ns": self._last_pts_ns,
