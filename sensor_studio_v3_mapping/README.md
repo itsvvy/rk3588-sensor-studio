@@ -6,9 +6,11 @@ hot-pixel masks, hardware DVS master/slave synchronization, CIS recording, IMU
 recording, and `SPACE` recording control unchanged.
 
 When `--mapping-direction` is supplied, the launcher opens a second top-level
-GTK window named **DVS / CIS Mapping Monitor**. Recording continues in the
-original window; mapping runs in one background worker, drops frames when it
-is slower than CIS, and never back-pressures recording.
+GTK window named **DVS Mapping Monitor**. Its content is only the mapping
+picture: no borders, titles, statistics, depth inset, or detection boxes.
+Recording continues in the original window; mapping runs in one background
+worker, drops frames when it is slower than CIS, and never back-pressures
+recording.
 
 ## Start
 
@@ -41,14 +43,18 @@ The accepted five-pose calibration is bundled as JSON. Its convention is
 4. Project those 3D points through `dvs_master` and `dvs_slave` intrinsics,
    distortion, and extrinsics, using a nearest-depth z-buffer. No separate
    dense DVS-stereo depth is computed.
-5. `cis-to-dvs` uses the projected CIS grayscale as the base for each DVS grid
-   and overlays live ON events in blue and OFF events in red.
+5. `cis-to-dvs` follows DSEC-Detection: the projected CIS RGB image is the
+   base for each native DVS grid, then live OFF events are painted pure red and
+   ON events pure blue directly over it. The two 320x320 native views are
+   placed side by side without decorative framing.
 6. `dvs-to-cis` unprojects each active DVS pixel with the depth previously
    projected to that DVS grid, then projects it into the original CIS left
    image. Only DVS events that land on a depth-supported DVS pixel are drawn.
 
-The depth heatmap at the bottom is diagnostic. It shows where geometry exists;
-black means no accepted stereo depth, not zero metres.
+The mapping window intentionally contains no depth heatmap. Depth and coverage
+remain available to programmatic consumers and in the headless report. Pixels
+that cannot be projected remain black; no image is stretched to force the
+16:9 CIS and 1:1 DVS grids to share a shape.
 
 ## Mapping options
 
@@ -65,13 +71,13 @@ recorder. The reviewed offline mapping archive used a separate local block
 matcher whose notebook/source was not included with the archive. Therefore the
 projection and visualization path is the reviewed geometry, while live depth
 quality is expected to differ and must be checked on the RK3588 with real
-scenes. Change the depth limits to match the actual scene; the monitored rate
-and frame cost are shown in the window header.
+scenes. Change the depth limits to match the actual scene. The monitored rate
+and frame cost remain internal statistics and are written by headless checks.
 
 The Python environment used for recording needs `cv2` (for example the system
 `python3-opencv` package or `opencv-python-headless`). Without OpenCV the
-normal recorder still works; only the mapping window reports that the live
-mapper is unavailable.
+normal recorder still works; the mapping window stays blank and the worker
+error is logged.
 
 ## Headless check
 

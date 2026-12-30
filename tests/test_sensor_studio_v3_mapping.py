@@ -8,12 +8,15 @@ import numpy as np
 from sensor_studio_v3_mapping.app import build_parser
 from sensor_studio_v3_mapping.mapping import (
     DEFAULT_CALIBRATION,
+    MappingResult,
     MappingEngine,
+    MappingSnapshot,
     MappingWorker,
     _rotate_from_reference,
     _rotate_to_reference,
     cv2,
 )
+from sensor_studio_v3_mapping.ui import MappingStudioWindow
 
 
 class MappingParserTests(unittest.TestCase):
@@ -95,6 +98,38 @@ class MappingCalibrationTests(unittest.TestCase):
         self.assertEqual(result.panels[1].shape, (320, 320, 3))
         self.assertEqual(result.depth_preview.shape, (180, 320, 3))
         self.assertEqual(result.stats["depth_valid_pixels"], 0)
+
+    @unittest.skipIf(cv2 is None, "OpenCV is optional for recording-only mode")
+    def test_cis_to_dvs_uses_dsec_detection_event_colours(self):
+        base = np.full((320, 320, 3), 80, dtype=np.uint8)
+        event = np.zeros((320, 320, 3), dtype=np.uint8)
+        event[:] = (30, 37, 52)
+        event[10, 11] = (255, 255, 255)  # positive / ON
+        event[20, 21] = (200, 126, 64)  # negative / OFF
+        overlaid, positive, negative = MappingEngine._polarity_overlay(
+            base, event
+        )
+        self.assertEqual((positive, negative), (1, 1))
+        np.testing.assert_array_equal(overlaid[10, 11], [255, 0, 0])
+        np.testing.assert_array_equal(overlaid[20, 21], [0, 0, 255])
+        np.testing.assert_array_equal(overlaid[0, 0], [80, 80, 80])
+
+    def test_mapping_window_content_is_only_the_native_picture(self):
+        view = MappingStudioWindow.__new__(MappingStudioWindow)
+        view.mapper = type("Mapper", (), {"direction": "cis-to-dvs"})()
+        master = np.zeros((320, 320, 3), dtype=np.uint8)
+        slave = np.ones((320, 320, 3), dtype=np.uint8)
+        result = MappingResult(
+            direction="cis-to-dvs",
+            panels=(master, slave),
+            depth_preview=np.zeros((180, 320, 3), dtype=np.uint8),
+        )
+        picture = view._render_mapping_canvas(
+            MappingSnapshot(sequence=1, result=result)
+        )
+        self.assertEqual(picture.shape, (320, 640, 3))
+        np.testing.assert_array_equal(picture[:, :320], master)
+        np.testing.assert_array_equal(picture[:, 320:], slave)
 
 
 if __name__ == "__main__":

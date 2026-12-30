@@ -343,10 +343,10 @@ class MappingEngine:
         points_ref = _rotate_to_reference(
             points_rect, self.R_ref_from_rect_left
         ) + self.t_ref_from_rect_left
-        # Uncluttered grayscale is the base for the DSEC-style polarity view.
-        display_gray = self.clahe.apply(rect_left[:, :, 1])
-        gray_values = display_gray[ys, xs].astype(np.float64)
-        return points_ref, gray_values, np.flatnonzero(
+        # DSEC-Detection renders red/blue events directly over the remapped
+        # RGB image. Keep the projected CIS colour as the mapping base.
+        colors_bgr = rect_left[ys, xs].copy()
+        return points_ref, colors_bgr, np.flatnonzero(
             np.isfinite(depth_rect).reshape(-1)
         )
 
@@ -354,7 +354,7 @@ class MappingEngine:
         self,
         target: str,
         points_ref: np.ndarray,
-        gray_values: np.ndarray,
+        colors_bgr: np.ndarray,
     ) -> tuple[np.ndarray, np.ndarray]:
         R_ref = self.R_ref_from_camera[target]
         t_ref = self.t_ref_from_camera[target]
@@ -378,7 +378,7 @@ class MappingEngine:
             & (y < self.DVS_SIZE)
         )
         source_indices = np.flatnonzero(bounds)
-        base = np.zeros((self.DVS_SIZE, self.DVS_SIZE), dtype=np.uint8)
+        base = np.zeros((self.DVS_SIZE, self.DVS_SIZE, 3), dtype=np.uint8)
         z_buffer = np.full(
             (self.DVS_SIZE, self.DVS_SIZE), np.nan, dtype=np.float32
         )
@@ -389,9 +389,7 @@ class MappingEngine:
             source_indices = source_indices[order]
             px = x[source_indices]
             py = y[source_indices]
-            base[py, px] = np.rint(gray_values[source_indices]).astype(
-                np.uint8
-            )
+            base[py, px] = colors_bgr[source_indices]
             z_buffer[py, px] = z[source_indices].astype(np.float32)
         return base, z_buffer
 
@@ -414,20 +412,15 @@ class MappingEngine:
 
     @staticmethod
     def _polarity_overlay(
-        base_gray: np.ndarray,
+        base_bgr: np.ndarray,
         event_bgr: np.ndarray | None,
     ) -> tuple[np.ndarray, int, int]:
         positive, negative = MappingEngine._event_masks(event_bgr)
-        # Keep the mapped camera image readable while leaving saturated
-        # red/blue for event polarity, matching the DSEC-detection convention.
-        dimmed = np.clip(
-            base_gray.astype(np.float32) * 0.58,
-            0,
-            255,
-        ).astype(np.uint8)
-        canvas = cv2.cvtColor(dimmed, cv2.COLOR_GRAY2BGR)
-        canvas[positive] = (255, 92, 32)
-        canvas[negative] = (32, 76, 255)
+        # DSEC-Detection render_events_on_image convention, directly on RGB:
+        # polarity 0 is red [0, 0, 255] in BGR; polarity 1 is blue [255, 0, 0].
+        canvas = base_bgr.copy()
+        canvas[negative] = (0, 0, 255)
+        canvas[positive] = (255, 0, 0)
         return canvas, int(positive.sum()), int(negative.sum())
 
     @staticmethod
@@ -547,18 +540,18 @@ class MappingEngine:
             cis_left,
             cis_right,
         )
-        points_ref, gray_values, _flat_indices = (
+        points_ref, colors_bgr, _flat_indices = (
             self._depth_points_in_reference(depth_rect, rect_left)
         )
         master_base, master_z = self._rasterize_to_dvs(
             "dvs_master",
             points_ref,
-            gray_values,
+            colors_bgr,
         )
         slave_base, slave_z = self._rasterize_to_dvs(
             "dvs_slave",
             points_ref,
-            gray_values,
+            colors_bgr,
         )
         valid_count = int(np.isfinite(depth_rect).sum())
         total_rect = depth_rect.size

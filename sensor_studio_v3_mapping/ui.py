@@ -2,11 +2,9 @@ from __future__ import annotations
 
 import logging
 import signal
-import threading
 from typing import Any
 
 import numpy as np
-from PIL import Image, ImageDraw
 
 from sensor_studio_v3_trailtest.controller import RecordingController, StudioState
 from sensor_studio_v3_trailtest.ui import StudioWindow
@@ -18,10 +16,7 @@ log = logging.getLogger(__name__)
 
 
 class MappingStudioWindow(StudioWindow):
-    """Keep the accepted DVS window and open an independent mapping window."""
-
-    MAP_WIDTH = 1080
-    MAP_HEIGHT = 640
+    """Accepted v3 window plus a frameless-content mapping image window."""
 
     def __init__(
         self,
@@ -32,136 +27,23 @@ class MappingStudioWindow(StudioWindow):
         super().__init__(controller, sources)
         self.mapper = mapper
 
+    def _mapping_canvas_size(self) -> tuple[int, int]:
+        # Two native target views concatenated directly, without borders,
+        # labels, statistics, or a depth thumbnail.
+        if self.mapper.direction == "cis-to-dvs":
+            return (640, 320)
+        return (1280, 360)
+
     def _render_mapping_canvas(self, snapshot: MappingSnapshot) -> np.ndarray:
-        canvas = Image.new("RGB", (self.MAP_WIDTH, self.MAP_HEIGHT), "#05070d")
-        draw = ImageDraw.Draw(canvas)
-        result = snapshot.result
-        direction = self.mapper.direction
-        direction_title = (
-            "CIS -> DVS"
-            if direction == "cis-to-dvs"
-            else "DVS -> CIS left"
+        width, height = self._mapping_canvas_size()
+        if snapshot.result is None:
+            return np.zeros((height, width, 3), dtype=np.uint8)
+        # Panels already share the target grid: 320x320 DVS master/slave for
+        # CIS->DVS, or 640x360 projections into the same CIS left view for
+        # DVS->CIS. No artificial aspect-ratio resize is applied here.
+        return np.ascontiguousarray(
+            np.concatenate(snapshot.result.panels, axis=1)
         )
-        draw.rectangle((0, 0, self.MAP_WIDTH, 42), fill="#0b1220")
-        draw.text(
-            (16, 11),
-            f"MAPPING MONITOR  ·  {direction_title}",
-            fill="#e5e7eb",
-            font=self._pillow_font,
-        )
-        if snapshot.error:
-            status = "ERROR"
-            status_color = "#ef4444"
-        elif result is None:
-            status = "WAITING FOR CIS FRAME"
-            status_color = "#f59e0b"
-        else:
-            status = (
-                f"{result.stats.get('processing_fps', 0.0):.1f} Hz   "
-                f"{result.stats.get('processing_ms', 0.0):.0f} ms/frame"
-            )
-            status_color = "#22c55e"
-        draw.text(
-            (self.MAP_WIDTH - 330, 11),
-            status,
-            fill=status_color,
-            font=self._pillow_font,
-        )
-
-        if direction == "cis-to-dvs":
-            titles = ("CIS -> DVS MASTER", "CIS -> DVS SLAVE")
-        else:
-            titles = ("DVS MASTER -> CIS LEFT", "DVS SLAVE -> CIS LEFT")
-        boxes = ((16, 48, 532, 408), (548, 48, 1064, 408))
-        for index, (box, title) in enumerate(zip(boxes, titles)):
-            draw.rounded_rectangle(
-                box,
-                radius=8,
-                fill="#0d1320",
-                outline="#334155",
-                width=2,
-            )
-            draw.text(
-                (box[0] + 14, box[1] + 10),
-                title,
-                fill="#e5e7eb",
-                font=self._pillow_font,
-            )
-            if result is None:
-                self._draw_message(
-                    draw,
-                    snapshot.error or "Waiting for a synchronized CIS frame...",
-                    box,
-                    "#f59e0b" if not snapshot.error else "#ef4444",
-                )
-            else:
-                self._fit_image(canvas, result.panels[index], box)
-
-        depth_box = (16, 420, 532, 624)
-        draw.rounded_rectangle(
-            depth_box,
-            radius=8,
-            fill="#0d1320",
-            outline="#334155",
-            width=2,
-        )
-        draw.text(
-            (depth_box[0] + 14, depth_box[1] + 10),
-            "CIS STEREO DEPTH  ·  diagnostic only",
-            fill="#e5e7eb",
-            font=self._pillow_font,
-        )
-        stats_box = (548, 420, 1064, 624)
-        draw.rounded_rectangle(
-            stats_box,
-            radius=8,
-            fill="#0d1320",
-            outline="#334155",
-            width=2,
-        )
-        draw.text(
-            (stats_box[0] + 14, stats_box[1] + 10),
-            "DEPTH / MAPPING COVERAGE",
-            fill="#e5e7eb",
-            font=self._pillow_font,
-        )
-        if result is not None:
-            self._fit_image(canvas, result.depth_preview, depth_box)
-            stats = result.stats
-            median = stats.get("depth_median_m")
-            median_text = "--" if median is None else f"{median:.3f} m"
-            lines = [
-                f"depth valid: {stats.get('depth_valid_percent', 0):.1f}%   median {median_text}",
-                f"DVS master coverage: {stats.get('dvs_master_coverage_percent', 0):.1f}%",
-                f"DVS slave coverage:  {stats.get('dvs_slave_coverage_percent', 0):.1f}%",
-                f"rectified grid: {stats.get('rectified_size', ['--', '--'])[0]}×{stats.get('rectified_size', ['--', '--'])[1]}"
-                f"   disparities: {stats.get('num_disparities', '--')}",
-            ]
-            if direction == "cis-to-dvs":
-                lines.append(
-                    f"events: master {stats.get('master_positive_pixels', 0) + stats.get('master_negative_pixels', 0)}"
-                    f" / slave {stats.get('slave_positive_pixels', 0) + stats.get('slave_negative_pixels', 0)}"
-                )
-                lines.append("blue = ON   red = OFF   gray = CIS projected to DVS")
-            else:
-                lines.append(
-                    f"mapped events: master {stats.get('master_events_mapped', 0)}"
-                    f" / {stats.get('master_events_total', 0)}, "
-                    f"slave {stats.get('slave_events_mapped', 0)}"
-                    f" / {stats.get('slave_events_total', 0)}"
-                )
-                lines.append("blue = ON   red = OFF   gray = CIS left original")
-            for row, text in enumerate(lines):
-                draw.text(
-                    (stats_box[0] + 16, stats_box[1] + 42 + row * 24),
-                    text,
-                    fill="#cbd5e1",
-                    font=self._small_font,
-                )
-        elif snapshot.error:
-            self._draw_message(draw, snapshot.error, stats_box, "#ef4444")
-        rgb = np.asarray(canvas, dtype=np.uint8)
-        return np.ascontiguousarray(rgb[:, :, ::-1])
 
     def run(self) -> None:
         import gi
@@ -173,10 +55,11 @@ class MappingStudioWindow(StudioWindow):
         main_window = None
         mapping_window = None
         previous_handlers = {}
+        map_width, map_height = self._mapping_canvas_size()
 
         def pixbuf_from_bgr(frame: np.ndarray, width: int, height: int):
-            bgr = np.ascontiguousarray(frame[:, :, ::-1])
-            data = GLib.Bytes.new(bgr.tobytes())
+            rgb = np.ascontiguousarray(frame[:, :, ::-1])
+            data = GLib.Bytes.new(rgb.tobytes())
             return GdkPixbuf.Pixbuf.new_from_bytes(
                 data,
                 GdkPixbuf.Colorspace.RGB,
@@ -194,8 +77,8 @@ class MappingStudioWindow(StudioWindow):
             main_image = Gtk.Image()
             main_window.set_child(main_image)
 
-            mapping_window = Gtk.Window(title="DVS ↔ CIS Mapping Monitor")
-            mapping_window.set_default_size(self.MAP_WIDTH, self.MAP_HEIGHT)
+            mapping_window = Gtk.Window(title="DVS Mapping Monitor")
+            mapping_window.set_default_size(map_width, map_height)
             mapping_window.set_resizable(False)
             mapping_image = Gtk.Image()
             mapping_window.set_child(mapping_image)
@@ -246,8 +129,8 @@ class MappingStudioWindow(StudioWindow):
                     mapping_image.set_from_pixbuf(
                         pixbuf_from_bgr(
                             self._render_mapping_canvas(self.mapper.latest()),
-                            self.MAP_WIDTH,
-                            self.MAP_HEIGHT,
+                            map_width,
+                            map_height,
                         )
                     )
                 except Exception:
