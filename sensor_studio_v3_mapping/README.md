@@ -36,13 +36,18 @@ The accepted five-pose calibration is bundled as JSON. Its convention is
 `X_dvs_master = R @ X_camera + t`.
 
 1. Split the decoded 2560x720 CIS frame into left and right 1280x720 views.
-2. Rectify both CIS views and compute one CIS-stereo disparity/depth field on a
-   640x360 grid. The green channel and CLAHE match the reviewed calibration
-   data's robustness to magenta flashing screens.
-3. Back-project finite CIS depth values into the common `dvs_master` 3D frame.
-4. Project those 3D points through `dvs_master` and `dvs_slave` intrinsics,
-   distortion, and extrinsics, using a nearest-depth z-buffer. No separate
-   dense DVS-stereo depth is computed.
+2. Rectify both CIS views on a 640x360 grid. Compute a left-referenced disparity
+   and a right-referenced disparity, then convert each into depth. The green
+   channel and CLAHE match the reviewed calibration data's robustness to
+   magenta flashing screens.
+3. Back-project finite left depth into the common `dvs_master` 3D frame, and
+   finite right depth into the same reference frame through the right-camera
+   pose.
+4. Render the left CIS pointcloud to **DVS master** and the right CIS
+   pointcloud to **DVS slave**, using each DVS camera's intrinsics, distortion,
+   and extrinsics plus a nearest-depth z-buffer. This is the same-side pairing:
+   left CIS <-> DVS master and right CIS <-> DVS slave. No separate dense
+   DVS-stereo depth is computed.
 5. `cis-to-dvs` follows DSEC-Detection: the projected CIS RGB image is the
    base for each native DVS grid, then live OFF events are painted pure red and
    ON events pure blue directly over it. The two 320x320 native views are

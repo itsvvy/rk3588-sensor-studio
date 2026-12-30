@@ -84,9 +84,9 @@ class MappingEngine:
 
     Geometry follows the accepted five-pose four-camera calibration:
     ``X_dvs_master = R_ref_from_camera @ X_camera + t_ref_from_camera``.
-    CIS stereo depth is computed on a 640x360 rectified grid.  The same depth
-    field is projected to both DVS cameras; no second DVS-stereo depth map is
-    required.
+    Left- and right-referenced CIS stereo depths are computed on a 640x360
+    rectified grid. Left CIS projects to DVS master and right CIS projects to
+    DVS slave; no second DVS-stereo depth map is required.
     """
 
     RECT_WIDTH = 640
@@ -188,6 +188,9 @@ class MappingEngine:
         self.f_rect = float(self.P1[0, 0])
         self.cx_rect = float(self.P1[0, 2])
         self.cy_rect = float(self.P1[1, 2])
+        self.f_rect_right = float(self.P2[0, 0])
+        self.cx_rect_right = float(self.P2[0, 2])
+        self.cy_rect_right = float(self.P2[1, 2])
         self.baseline_m = float(-self.P2[0, 3] / self.f_rect)
         if not self.baseline_m > 0:
             raise ValueError(f"无效 CIS 基线: {self.baseline_m}")
@@ -213,6 +216,10 @@ class MappingEngine:
         # camera frame.  Compose that with the calibrated left-camera pose.
         self.R_ref_from_rect_left = self.R_ref_from_camera["cis_left"] @ self.R1.T
         self.t_ref_from_rect_left = self.t_ref_from_camera["cis_left"].copy()
+        self.R_ref_from_rect_right = (
+            self.R_ref_from_camera["cis_right"] @ self.R2.T
+        )
+        self.t_ref_from_rect_right = self.t_ref_from_camera["cis_right"].copy()
         self.clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
 
     def _init_dvs_rays(self) -> None:
@@ -287,7 +294,7 @@ class MappingEngine:
         self,
         cis_left_bgr: np.ndarray,
         cis_right_bgr: np.ndarray,
-    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         rect_left = cv2.remap(
             cis_left_bgr,
             self.map_left_x,
@@ -306,49 +313,80 @@ class MappingEngine:
         # avoid magenta overexposure in the standard RGB colour channels.
         gray_left = self.clahe.apply(rect_left[:, :, 1])
         gray_right = self.clahe.apply(rect_right[:, :, 1])
-        disparity_fixed = self.matcher.compute(gray_left, gray_right)
-        disparity = disparity_fixed.astype(np.float32) / 16.0
-        valid_disparity = (
-            (disparity_fixed != np.iinfo(disparity_fixed.dtype).min)
-            & (disparity > 0.0)
-            & (disparity < float(self.num_disparities))
+        disparity_left_fixed = self.matcher.compute(gray_left, gray_right)
+        # A right-referenced disparity is needed for the right CIS -> DVS slave
+        # view. Matched right-to-left on horizontally flipped rectified rows,
+        # then flipped back into the native right-rectified coordinates.
+        disparity_right_fixed = cv2.flip(
+            self.matcher.compute(
+                cv2.flip(gray_right, 1),
+                cv2.flip(gray_left, 1),
+            ),
+            1,
         )
-        depth = np.full(disparity.shape, np.nan, dtype=np.float32)
-        depth[valid_disparity] = (
-            self.f_rect * self.baseline_m / disparity[valid_disparity]
+
+        def to_depth(disparity_fixed: np.ndarray) -> np.ndarray:
+            disparity = disparity_fixed.astype(np.float32) / 16.0
+            valid_disparity = (
+                (disparity_fixed != np.iinfo(disparity_fixed.dtype).min)
+                & (disparity > 0.0)
+                & (disparity < float(self.num_disparities))
+            )
+            depth = np.full(disparity.shape, np.nan, dtype=np.float32)
+            depth[valid_disparity] = (
+                self.f_rect * self.baseline_m / disparity[valid_disparity]
+            )
+            depth[
+                (depth < self.min_depth_m) | (depth > self.max_depth_m)
+            ] = np.nan
+            return depth
+
+        return (
+            to_depth(disparity_left_fixed),
+            to_depth(disparity_right_fixed),
+            rect_left,
+            rect_right,
         )
-        depth[
-            (depth < self.min_depth_m) | (depth > self.max_depth_m)
-        ] = np.nan
-        return depth, rect_left, rect_right
 
     def _depth_points_in_reference(
         self,
         depth_rect: np.ndarray,
-        rect_left: np.ndarray,
-    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        rect_image: np.ndarray,
+        *,
+        side: str,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        if side == "left":
+            fx = self.f_rect
+            cx = self.cx_rect
+            cy = self.cy_rect
+            R_ref_from_rect = self.R_ref_from_rect_left
+            t_ref_from_rect = self.t_ref_from_rect_left
+        else:
+            fx = self.f_rect_right
+            cx = self.cx_rect_right
+            cy = self.cy_rect_right
+            R_ref_from_rect = self.R_ref_from_rect_right
+            t_ref_from_rect = self.t_ref_from_rect_right
         ys, xs = np.nonzero(np.isfinite(depth_rect))
         z_rect = depth_rect[ys, xs].astype(np.float64)
         points_rect = np.column_stack(
             (
-                (xs.astype(np.float64) - self.cx_rect)
+                (xs.astype(np.float64) - cx)
                 * z_rect
-                / self.f_rect,
-                (ys.astype(np.float64) - self.cy_rect)
+                / fx,
+                (ys.astype(np.float64) - cy)
                 * z_rect
-                / self.f_rect,
+                / fx,
                 z_rect,
             )
         )
         points_ref = _rotate_to_reference(
-            points_rect, self.R_ref_from_rect_left
-        ) + self.t_ref_from_rect_left
+            points_rect, R_ref_from_rect
+        ) + t_ref_from_rect
         # DSEC-Detection renders red/blue events directly over the remapped
         # RGB image. Keep the projected CIS colour as the mapping base.
-        colors_bgr = rect_left[ys, xs].copy()
-        return points_ref, colors_bgr, np.flatnonzero(
-            np.isfinite(depth_rect).reshape(-1)
-        )
+        colors_bgr = rect_image[ys, xs].copy()
+        return points_ref, colors_bgr
 
     def _rasterize_to_dvs(
         self,
@@ -536,31 +574,58 @@ class MappingEngine:
             raise ValueError(f"CIS 图像尺寸异常: {cis_frame_bgr.shape}")
         cis_left = cis_frame_bgr[:, :1280]
         cis_right = cis_frame_bgr[:, 1280:]
-        depth_rect, rect_left, rect_right = self._depth_from_cis_stereo(
-            cis_left,
-            cis_right,
+        (
+            depth_left,
+            depth_right,
+            rect_left,
+            rect_right,
+        ) = self._depth_from_cis_stereo(cis_left, cis_right)
+        # Same-side rendering: CIS left/depth -> DVS master, and
+        # CIS right/depth -> DVS slave. This keeps the cross-modal baseline at
+        # about 22 mm instead of rendering one left-view pointcloud across the
+        # full 138 mm stereo baseline into the opposite DVS.
+        left_points_ref, left_colors_bgr = self._depth_points_in_reference(
+            depth_left,
+            rect_left,
+            side="left",
         )
-        points_ref, colors_bgr, _flat_indices = (
-            self._depth_points_in_reference(depth_rect, rect_left)
+        right_points_ref, right_colors_bgr = self._depth_points_in_reference(
+            depth_right,
+            rect_right,
+            side="right",
         )
         master_base, master_z = self._rasterize_to_dvs(
             "dvs_master",
-            points_ref,
-            colors_bgr,
+            left_points_ref,
+            left_colors_bgr,
         )
         slave_base, slave_z = self._rasterize_to_dvs(
             "dvs_slave",
-            points_ref,
-            colors_bgr,
+            right_points_ref,
+            right_colors_bgr,
         )
-        valid_count = int(np.isfinite(depth_rect).sum())
-        total_rect = depth_rect.size
+        valid_left_count = int(np.isfinite(depth_left).sum())
+        valid_right_count = int(np.isfinite(depth_right).sum())
+        valid_count = valid_left_count + valid_right_count
+        total_rect = depth_left.size + depth_right.size
+        finite_depths = np.concatenate(
+            (
+                depth_left[np.isfinite(depth_left)],
+                depth_right[np.isfinite(depth_right)],
+            )
+        )
         stats: dict[str, Any] = {
             "direction": direction,
             "depth_valid_pixels": valid_count,
             "depth_valid_percent": valid_count * 100.0 / total_rect,
+            "depth_left_valid_percent": valid_left_count
+            * 100.0
+            / depth_left.size,
+            "depth_right_valid_percent": valid_right_count
+            * 100.0
+            / depth_right.size,
             "depth_median_m": (
-                float(np.nanmedian(depth_rect)) if valid_count else None
+                float(np.median(finite_depths)) if finite_depths.size else None
             ),
             "dvs_master_coverage_percent": float(
                 np.isfinite(master_z).sum() * 100.0 / master_z.size
@@ -635,7 +700,7 @@ class MappingEngine:
         return MappingResult(
             direction=direction,
             panels=(master_panel, slave_panel),
-            depth_preview=self._depth_preview(depth_rect),
+            depth_preview=self._depth_preview(depth_left),
             stats=stats,
         )
 
