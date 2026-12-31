@@ -85,8 +85,8 @@ class MappingCalibrationTests(unittest.TestCase):
             places=5,
         )
         self.assertGreater(engine.f_rect, 400.0)
-        # A blank stereo pair has no texture and therefore no valid depth, but
-        # it must still traverse the complete mapping path without exceptions.
+        # A blank frame still produces dense same-side remap images; only
+        # pixels outside the CIS/CIS field-of-view overlap stay black.
         frame = np.zeros((720, 2560, 3), dtype=np.uint8)
         result = engine.process(
             frame,
@@ -97,7 +97,26 @@ class MappingCalibrationTests(unittest.TestCase):
         self.assertEqual(result.panels[0].shape, (320, 320, 3))
         self.assertEqual(result.panels[1].shape, (320, 320, 3))
         self.assertEqual(result.depth_preview.shape, (180, 320, 3))
-        self.assertEqual(result.stats["depth_valid_pixels"], 0)
+        self.assertEqual(
+            result.stats["geometry"], "dense_rotation_homography"
+        )
+        self.assertFalse(result.stats["depth_used"])
+        self.assertGreater(result.stats["dvs_master_coverage_percent"], 75.0)
+        self.assertGreater(result.stats["dvs_slave_coverage_percent"], 75.0)
+
+    @unittest.skipIf(cv2 is None, "OpenCV is optional for recording-only mode")
+    def test_fast_cis_to_dvs_path_does_not_build_a_matcher(self):
+        engine = MappingEngine(enable_depth=False)
+        self.assertFalse(engine.enable_depth)
+        self.assertFalse(hasattr(engine, "matcher"))
+        frame = np.zeros((720, 2560, 3), dtype=np.uint8)
+        result = engine.process(
+            frame,
+            dvs_master_bgr=None,
+            dvs_slave_bgr=None,
+            direction="cis-to-dvs",
+        )
+        self.assertEqual(result.panels[0].shape, (320, 320, 3))
 
     @unittest.skipIf(cv2 is None, "OpenCV is optional for recording-only mode")
     def test_cis_to_dvs_uses_dsec_detection_event_colours(self):

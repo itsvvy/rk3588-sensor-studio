@@ -99,6 +99,7 @@ class MappingEngine:
         *,
         min_depth_m: float = 0.35,
         max_depth_m: float = 5.0,
+        enable_depth: bool = True,
     ) -> None:
         if cv2 is None:
             raise MappingUnavailable(
@@ -112,6 +113,7 @@ class MappingEngine:
             raise ValueError("mapping 标定参考相机必须为 dvs_master")
         self.min_depth_m = float(min_depth_m)
         self.max_depth_m = float(max_depth_m)
+        self.enable_depth = bool(enable_depth)
         if not 0.05 <= self.min_depth_m < self.max_depth_m:
             raise ValueError("深度范围不合理")
 
@@ -148,9 +150,11 @@ class MappingEngine:
                 camera["distortion_coefficients_k1_k2_p1_p2_k3"]
             )
 
-        self._init_cis_rectification()
         self._init_dvs_rays()
-        self._init_stereo_matcher()
+        self._init_dense_maps()
+        if self.enable_depth:
+            self._init_cis_rectification()
+            self._init_stereo_matcher()
 
     def _init_cis_rectification(self) -> None:
         # OpenCV convention: X_right = R_right_from_left @ X_left + T_m.
@@ -236,6 +240,60 @@ class MappingEngine:
                 self.target_D[name],
             ).reshape(self.DVS_SIZE, self.DVS_SIZE, 2)
             self.dvs_normalized_rays[name] = normalized.astype(np.float64)
+
+    def _init_dense_maps(self) -> None:
+        """Precompute DSEC-Detection-style dense remaps for same-side pairs.
+
+        Translation is intentionally ignored (pure rotation homography), so
+        the mapping is depth-free and dense. The same-side CIS/DVS baseline is
+        only about 22 mm; parallax remains small while the image stays smooth.
+        """
+
+        self.dense_remaps: dict[str, tuple[np.ndarray, np.ndarray, float]] = {}
+        pairs = {
+            "dvs_master": "cis_left",
+            "dvs_slave": "cis_right",
+        }
+        for target, source in pairs.items():
+            rays_dvs = self.dvs_normalized_rays[target].reshape(-1, 2)
+            points_dvs = np.column_stack(
+                (rays_dvs, np.ones(len(rays_dvs), dtype=np.float64))
+            )
+            # Directions only: rotation from target DVS to CIS, no translation.
+            directions_ref = _rotate_to_reference(
+                points_dvs, self.R_ref_from_camera[target]
+            )
+            directions_cis = _rotate_from_reference(
+                directions_ref, self.R_ref_from_camera[source]
+            )
+            u, v = self._project_points(
+                directions_cis,
+                self.target_K[source],
+                self.target_D[source],
+            )
+            # Both accepted CIS cameras are 1280x720; use explicit image sizes
+            # from the calibration-independent hardware contract.
+            source_w, source_h = 1280, 720
+            valid = (
+                (directions_cis[:, 2] > 1e-6)
+                & np.isfinite(u)
+                & np.isfinite(v)
+                & (u >= 0.0)
+                & (u <= source_w - 1.0)
+                & (v >= 0.0)
+                & (v <= source_h - 1.0)
+            )
+            map_x = np.where(valid, u, -1.0).reshape(
+                self.DVS_SIZE, self.DVS_SIZE
+            ).astype(np.float32)
+            map_y = np.where(valid, v, -1.0).reshape(
+                self.DVS_SIZE, self.DVS_SIZE
+            ).astype(np.float32)
+            self.dense_remaps[target] = (
+                map_x,
+                map_y,
+                float(valid.mean() * 100.0),
+            )
 
     def _init_stereo_matcher(self) -> None:
         max_disparity_at_min_depth = (
@@ -558,6 +616,57 @@ class MappingEngine:
             int(positive.sum() + negative.sum()),
         )
 
+    def _process_dense_cis_to_dvs(
+        self,
+        cis_left: np.ndarray,
+        cis_right: np.ndarray,
+        *,
+        dvs_master_bgr: np.ndarray | None,
+        dvs_slave_bgr: np.ndarray | None,
+    ) -> MappingResult:
+        master_x, master_y, master_valid_percent = self.dense_remaps[
+            "dvs_master"
+        ]
+        slave_x, slave_y, slave_valid_percent = self.dense_remaps["dvs_slave"]
+        master_base = cv2.remap(
+            cis_left,
+            master_x,
+            master_y,
+            cv2.INTER_LINEAR,
+            borderMode=cv2.BORDER_CONSTANT,
+        )
+        slave_base = cv2.remap(
+            cis_right,
+            slave_x,
+            slave_y,
+            cv2.INTER_LINEAR,
+            borderMode=cv2.BORDER_CONSTANT,
+        )
+        master_panel, master_pos, master_neg = self._polarity_overlay(
+            master_base, dvs_master_bgr
+        )
+        slave_panel, slave_pos, slave_neg = self._polarity_overlay(
+            slave_base, dvs_slave_bgr
+        )
+        return MappingResult(
+            direction="cis-to-dvs",
+            panels=(master_panel, slave_panel),
+            depth_preview=np.zeros((180, 320, 3), dtype=np.uint8),
+            stats={
+                "direction": "cis-to-dvs",
+                "geometry": "dense_rotation_homography",
+                "depth_used": False,
+                "dvs_master_source": "cis_left",
+                "dvs_slave_source": "cis_right",
+                "dvs_master_coverage_percent": master_valid_percent,
+                "dvs_slave_coverage_percent": slave_valid_percent,
+                "master_positive_pixels": master_pos,
+                "master_negative_pixels": master_neg,
+                "slave_positive_pixels": slave_pos,
+                "slave_negative_pixels": slave_neg,
+            },
+        )
+
     def process(
         self,
         cis_frame_bgr: np.ndarray | None,
@@ -574,6 +683,15 @@ class MappingEngine:
             raise ValueError(f"CIS 图像尺寸异常: {cis_frame_bgr.shape}")
         cis_left = cis_frame_bgr[:, :1280]
         cis_right = cis_frame_bgr[:, 1280:]
+        if direction == "cis-to-dvs":
+            return self._process_dense_cis_to_dvs(
+                cis_left,
+                cis_right,
+                dvs_master_bgr=dvs_master_bgr,
+                dvs_slave_bgr=dvs_slave_bgr,
+            )
+        if not self.enable_depth:
+            raise MappingUnavailable("dvs-to-cis 需要深度匹配器")
         (
             depth_left,
             depth_right,
@@ -717,7 +835,7 @@ class MappingWorker:
         calibration_path: Path | str = DEFAULT_CALIBRATION,
         min_depth_m: float = 0.35,
         max_depth_m: float = 5.0,
-        target_fps: float = 12.0,
+        target_fps: float = 25.0,
     ) -> None:
         if direction not in ENABLED_MAPPING_DIRECTIONS:
             raise ValueError(direction)
@@ -764,6 +882,7 @@ class MappingWorker:
                 self.calibration_path,
                 min_depth_m=self.min_depth_m,
                 max_depth_m=self.max_depth_m,
+                enable_depth=self.direction == "dvs-to-cis",
             )
         except Exception as exc:
             self._publish(
@@ -780,13 +899,17 @@ class MappingWorker:
         last_process_time = 0.0
         next_allowed = time.monotonic()
         while not self._stop.is_set():
-            cis_sequence, cis_frame = self.cis_source.latest_frame_packet()
-            if cis_frame is None or cis_sequence == last_cis_sequence:
+            cis_sequence = self.cis_source.latest_frame_sequence()
+            if cis_sequence == 0 or cis_sequence == last_cis_sequence:
                 self._stop.wait(0.008)
                 continue
             now = time.monotonic()
             if now < next_allowed:
                 self._stop.wait(min(0.02, next_allowed - now))
+                continue
+            cis_sequence, cis_frame = self.cis_source.latest_frame_packet()
+            if cis_frame is None or cis_sequence == last_cis_sequence:
+                self._stop.wait(0.002)
                 continue
             last_cis_sequence = cis_sequence
             slave_frame, master_frame = self.dvs_source.latest_frames()

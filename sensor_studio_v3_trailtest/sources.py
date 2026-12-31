@@ -1667,6 +1667,14 @@ class CisSource(SourceBase):
                 None if self._latest_frame is None else self._latest_frame.copy(),
             )
 
+    def latest_frame_sequence(self) -> int:
+        """Cheap sequence poll that avoids copying an unchanged CIS frame."""
+
+        if not self.capture_latest:
+            return 0
+        with self._latest_frame_lock:
+            return self._latest_frame_sequence
+
     def poll(self) -> None:
         if self._pipeline is None or self._Gst is None:
             return

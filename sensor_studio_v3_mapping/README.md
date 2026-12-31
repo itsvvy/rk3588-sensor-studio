@@ -36,30 +36,32 @@ The accepted five-pose calibration is bundled as JSON. Its convention is
 `X_dvs_master = R @ X_camera + t`.
 
 1. Split the decoded 2560x720 CIS frame into left and right 1280x720 views.
-2. Rectify both CIS views on a 640x360 grid. Compute a left-referenced disparity
-   and a right-referenced disparity, then convert each into depth. The green
-   channel and CLAHE match the reviewed calibration data's robustness to
-   magenta flashing screens.
-3. Back-project finite left depth into the common `dvs_master` 3D frame, and
-   finite right depth into the same reference frame through the right-camera
-   pose.
-4. Render the left CIS pointcloud to **DVS master** and the right CIS
-   pointcloud to **DVS slave**, using each DVS camera's intrinsics, distortion,
-   and extrinsics plus a nearest-depth z-buffer. This is the same-side pairing:
-   left CIS <-> DVS master and right CIS <-> DVS slave. No separate dense
-   DVS-stereo depth is computed.
-5. `cis-to-dvs` follows DSEC-Detection: the projected CIS RGB image is the
-   base for each native DVS grid, then live OFF events are painted pure red and
-   ON events pure blue directly over it. The two 320x320 native views are
-   placed side by side without decorative framing.
-6. `dvs-to-cis` unprojects each active DVS pixel with the depth previously
-   projected to that DVS grid, then projects it into the original CIS left
-   image. Only DVS events that land on a depth-supported DVS pixel are drawn.
+   Same-side pairing is fixed: left CIS <-> DVS master and right CIS <->
+   DVS slave.
+2. At startup, unproject every pixel of each native 320x320 DVS grid through
+   that DVS camera's intrinsics/distortion, rotate the ray into the paired CIS
+   camera using the calibrated relative rotation, and project it through the
+   CIS intrinsics/distortion. This creates one static floating-point
+   `map_x/map_y` table per side.
+3. At runtime, `cis-to-dvs` only performs two dense `cv2.remap` calls (left CIS
+   to DVS master, right CIS to DVS slave). No stereo matching, CLAHE, depth
+   pointcloud, z-buffer, or hole filling runs in this direction.
+4. OFF events are painted pure red and ON events pure blue directly over the
+   remapped RGB image, following DSEC-Detection. The two native 320x320 views
+   are placed side by side without decorative framing.
+5. This is a pure-rotation homography and intentionally ignores the small
+   same-side translation (about 22 mm). It therefore gives the dense, smooth
+   DSEC-Detection appearance; very close objects can show a small parallax
+   approximation error.
+6. `dvs-to-cis` is still the optional depth-aware path: it runs the slower
+   left/right CIS stereo matchers and reprojects only depth-supported DVS
+   events into the CIS left image. It is not used by `cis-to-dvs`.
 
-The mapping window intentionally contains no depth heatmap. Depth and coverage
-remain available to programmatic consumers and in the headless report. Pixels
-that cannot be projected remain black; no image is stretched to force the
-16:9 CIS and 1:1 DVS grids to share a shape.
+The mapping window intentionally contains no depth heatmap. For `cis-to-dvs`
+the only black pixels are positions outside the calibrated CIS/DVS field of
+view overlap (about 17-19% of the native DVS grid in the reviewed sample); they
+are not depth holes. No image is stretched to force the 16:9 CIS and 1:1 DVS
+grids to share a shape.
 
 ## Mapping options
 
@@ -68,16 +70,14 @@ that cannot be projected remain black; no image is stretched to force the
 --mapping-calibration PATH
 --mapping-min-depth-m 0.35
 --mapping-max-depth-m 5.0
---mapping-fps 12
+--mapping-fps 25
 ```
 
-The live implementation uses OpenCV `StereoSGBM` so it can run inside the
-recorder. The reviewed offline mapping archive used a separate local block
-matcher whose notebook/source was not included with the archive. Therefore the
-projection and visualization path is the reviewed geometry, while live depth
-quality is expected to differ and must be checked on the RK3588 with real
-scenes. Change the depth limits to match the actual scene. The monitored rate
-and frame cost remain internal statistics and are written by headless checks.
+`cis-to-dvs` does not use the two depth-limit options. They apply only to the
+slower `dvs-to-cis` path, which uses OpenCV `StereoSGBM`; the reviewed offline
+mapping archive used a separate local block matcher whose notebook/source was
+not included. The monitored rate and frame cost remain internal statistics and
+are written by headless checks.
 
 The Python environment used for recording needs `cv2` (for example the system
 `python3-opencv` package or `opencv-python-headless`). Without OpenCV the
@@ -94,5 +94,6 @@ error is logged.
   --preview-report /tmp/v3_mapping_preview.json
 ```
 
-The report includes `mapping.ready`, processing rate/cost, valid depth
-percentage, DVS coverage, and mapped-event counts.
+The report includes `mapping.ready`, processing rate/cost, mapped coverage of
+each DVS grid, and event counts. Depth statistics appear only for
+`dvs-to-cis`.

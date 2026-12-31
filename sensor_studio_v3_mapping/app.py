@@ -66,7 +66,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--mapping-fps",
         type=float,
-        default=12.0,
+        default=25.0,
         help="Maximum mapping-monitor processing rate; frames are dropped",
     )
     return parser

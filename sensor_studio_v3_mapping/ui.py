@@ -112,8 +112,11 @@ class MappingStudioWindow(StudioWindow):
                     signum, request_exit_signal
                 )
             loop = GLib.MainLoop()
+            last_mapping_sequence = -1
+            last_mapping_error = None
 
             def update_frame():
+                nonlocal last_mapping_sequence, last_mapping_error
                 if self._exit_requested.is_set():
                     loop.quit()
                     return False
@@ -126,13 +129,20 @@ class MappingStudioWindow(StudioWindow):
                             self.HEIGHT,
                         )
                     )
-                    mapping_image.set_from_pixbuf(
-                        pixbuf_from_bgr(
-                            self._render_mapping_canvas(self.mapper.latest()),
-                            map_width,
-                            map_height,
+                    mapping_snapshot = self.mapper.latest()
+                    if (
+                        mapping_snapshot.sequence != last_mapping_sequence
+                        or mapping_snapshot.error != last_mapping_error
+                    ):
+                        mapping_image.set_from_pixbuf(
+                            pixbuf_from_bgr(
+                                self._render_mapping_canvas(mapping_snapshot),
+                                map_width,
+                                map_height,
+                            )
                         )
-                    )
+                        last_mapping_sequence = mapping_snapshot.sequence
+                        last_mapping_error = mapping_snapshot.error
                 except Exception:
                     log.exception("Rendering v3 mapping window failed")
                 return True
