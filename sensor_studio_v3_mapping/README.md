@@ -8,6 +8,9 @@ recording, and `SPACE` recording control unchanged.
 When `--mapping-direction` is supplied, the launcher opens a second top-level
 GTK window named **DVS Mapping Monitor**. Its content is only the mapping
 picture: no borders, titles, statistics, depth inset, or detection boxes.
+The two native panels are displayed at 1.5x zoom (960x480 total for
+`cis-to-dvs`) with cubic display interpolation; the mapping grids and worker
+cost remain unchanged.
 Recording continues in the original window; mapping runs in one background
 worker, drops frames when it is slower than CIS, and never back-pressures
 recording.

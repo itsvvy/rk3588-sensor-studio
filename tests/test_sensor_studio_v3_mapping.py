@@ -157,7 +157,7 @@ class MappingCalibrationTests(unittest.TestCase):
         view = MappingStudioWindow.__new__(MappingStudioWindow)
         view.mapper = type("Mapper", (), {"direction": "cis-to-dvs"})()
         master = np.zeros((320, 320, 3), dtype=np.uint8)
-        slave = np.ones((320, 320, 3), dtype=np.uint8)
+        slave = np.full((320, 320, 3), 255, dtype=np.uint8)
         result = MappingResult(
             direction="cis-to-dvs",
             panels=(master, slave),
@@ -166,9 +166,12 @@ class MappingCalibrationTests(unittest.TestCase):
         picture = view._render_mapping_canvas(
             MappingSnapshot(sequence=1, result=result)
         )
-        self.assertEqual(picture.shape, (320, 640, 3))
-        np.testing.assert_array_equal(picture[:, :320], master)
-        np.testing.assert_array_equal(picture[:, 320:], slave)
+        self.assertEqual(picture.shape, (480, 960, 3))
+        # Display upscaling is visual only; the two native panels remain the
+        # source. Left side comes from the black master panel and right side
+        # from the white slave panel.
+        self.assertLess(int(picture[:, :470].mean()), 2)
+        self.assertGreater(int(picture[:, 490:].mean()), 253)
 
 
 if __name__ == "__main__":

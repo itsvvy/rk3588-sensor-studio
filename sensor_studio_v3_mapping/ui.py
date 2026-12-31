@@ -18,6 +18,9 @@ log = logging.getLogger(__name__)
 class MappingStudioWindow(StudioWindow):
     """Accepted v3 window plus a frameless-content mapping image window."""
 
+    # Display-only zoom. Mapping itself remains on the native 320x320 grids.
+    MAPPING_DISPLAY_SCALE = 1.5
+
     def __init__(
         self,
         controller: RecordingController,
@@ -31,8 +34,13 @@ class MappingStudioWindow(StudioWindow):
         # Two native target views concatenated directly, without borders,
         # labels, statistics, or a depth thumbnail.
         if self.mapper.direction == "cis-to-dvs":
-            return (640, 320)
-        return (1280, 360)
+            base_width, base_height = 640, 320
+        else:
+            base_width, base_height = 1280, 360
+        return (
+            int(round(base_width * self.MAPPING_DISPLAY_SCALE)),
+            int(round(base_height * self.MAPPING_DISPLAY_SCALE)),
+        )
 
     def _render_mapping_canvas(self, snapshot: MappingSnapshot) -> np.ndarray:
         width, height = self._mapping_canvas_size()
@@ -41,8 +49,17 @@ class MappingStudioWindow(StudioWindow):
         # Panels already share the target grid: 320x320 DVS master/slave for
         # CIS->DVS, or 640x360 projections into the same CIS left view for
         # DVS->CIS. No artificial aspect-ratio resize is applied here.
-        return np.ascontiguousarray(
+        picture = np.ascontiguousarray(
             np.concatenate(snapshot.result.panels, axis=1)
+        )
+        if self.MAPPING_DISPLAY_SCALE == 1.0:
+            return picture
+        import cv2
+
+        return cv2.resize(
+            picture,
+            self._mapping_canvas_size(),
+            interpolation=cv2.INTER_CUBIC,
         )
 
     def run(self) -> None:
