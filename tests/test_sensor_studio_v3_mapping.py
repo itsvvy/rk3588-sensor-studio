@@ -98,9 +98,11 @@ class MappingCalibrationTests(unittest.TestCase):
         self.assertEqual(result.panels[1].shape, (320, 320, 3))
         self.assertEqual(result.depth_preview.shape, (180, 320, 3))
         self.assertEqual(
-            result.stats["geometry"], "dense_rotation_homography"
+            result.stats["geometry"], "dense_plane_homography"
         )
-        self.assertFalse(result.stats["depth_used"])
+        self.assertTrue(result.stats["depth_used"])
+        self.assertFalse(result.stats["per_pixel_depth_used"])
+        self.assertEqual(result.stats["plane_depth_m"], 0.55)
         self.assertGreater(result.stats["dvs_master_coverage_percent"], 75.0)
         self.assertGreater(result.stats["dvs_slave_coverage_percent"], 75.0)
 
@@ -117,6 +119,24 @@ class MappingCalibrationTests(unittest.TestCase):
             direction="cis-to-dvs",
         )
         self.assertEqual(result.panels[0].shape, (320, 320, 3))
+
+    @unittest.skipIf(cv2 is None, "OpenCV is optional for recording-only mode")
+    def test_same_side_vertical_baseline_is_compensated(self):
+        far = MappingEngine(enable_depth=False, plane_depth_m=None)
+        near = MappingEngine(enable_depth=False, plane_depth_m=0.55)
+        for target in ("dvs_master", "dvs_slave"):
+            far_x, far_y, _ = far.dense_remaps[target]
+            near_x, near_y, _ = near.dense_remaps[target]
+            # CIS optical centres are ~22 mm below their paired DVS in the
+            # camera y-down frame. Full translation therefore samples CIS from
+            # a smaller (higher) source row and moves the rendered CIS content
+            # downward onto the native DVS grid.
+            self.assertLess(near_y[160, 160], far_y[160, 160] - 20.0)
+            self.assertAlmostEqual(
+                float(near_x[160, 160]),
+                float(far_x[160, 160]),
+                delta=5.0,
+            )
 
     @unittest.skipIf(cv2 is None, "OpenCV is optional for recording-only mode")
     def test_cis_to_dvs_uses_dsec_detection_event_colours(self):

@@ -39,27 +39,32 @@ The accepted five-pose calibration is bundled as JSON. Its convention is
    Same-side pairing is fixed: left CIS <-> DVS master and right CIS <->
    DVS slave.
 2. At startup, unproject every pixel of each native 320x320 DVS grid through
-   that DVS camera's intrinsics/distortion, rotate the ray into the paired CIS
-   camera using the calibrated relative rotation, and project it through the
-   CIS intrinsics/distortion. This creates one static floating-point
-   `map_x/map_y` table per side.
+   that DVS camera's intrinsics/distortion. Intersect the ray with a
+   fronto-parallel plane at `--mapping-plane-depth-m`, transform the resulting
+   3D point into the paired CIS camera using the full calibrated `R,t`, and
+   project it through the CIS intrinsics/distortion. This creates one static
+   floating-point `map_x/map_y` table per side.
 3. At runtime, `cis-to-dvs` only performs two dense `cv2.remap` calls (left CIS
    to DVS master, right CIS to DVS slave). No stereo matching, CLAHE, depth
    pointcloud, z-buffer, or hole filling runs in this direction.
 4. OFF events are painted pure red and ON events pure blue directly over the
    remapped RGB image, following DSEC-Detection. The two native 320x320 views
    are placed side by side without decorative framing.
-5. This is a pure-rotation homography and intentionally ignores the small
-   same-side translation (about 22 mm). It therefore gives the dense, smooth
-   DSEC-Detection appearance; very close objects can show a small parallax
-   approximation error.
+5. The full translation is needed for this rig. Unlike DSEC's horizontally
+   arranged same-side cameras, the CIS cameras here sit about 22 mm below
+   their paired DVS cameras, producing a vertical parallax of roughly 14 DVS
+   pixels at 0.55 m. The plane-distance compensation moves the dense CIS
+   picture down onto the DVS event view while retaining the fast two-remap
+   runtime. It is exact for a fronto-parallel surface at that distance and an
+   approximation for other depths. Passing plane depth `0` restores the
+   far-field pure-rotation approximation.
 6. `dvs-to-cis` is still the optional depth-aware path: it runs the slower
    left/right CIS stereo matchers and reprojects only depth-supported DVS
    events into the CIS left image. It is not used by `cis-to-dvs`.
 
 The mapping window intentionally contains no depth heatmap. For `cis-to-dvs`
 the only black pixels are positions outside the calibrated CIS/DVS field of
-view overlap (about 17-19% of the native DVS grid in the reviewed sample); they
+view overlap (about 13-16% of the native DVS grid in the reviewed sample); they
 are not depth holes. No image is stretched to force the 16:9 CIS and 1:1 DVS
 grids to share a shape.
 
@@ -71,13 +76,17 @@ grids to share a shape.
 --mapping-min-depth-m 0.35
 --mapping-max-depth-m 5.0
 --mapping-fps 25
+--mapping-plane-depth-m 0.55
 ```
 
-`cis-to-dvs` does not use the two depth-limit options. They apply only to the
-slower `dvs-to-cis` path, which uses OpenCV `StereoSGBM`; the reviewed offline
-mapping archive used a separate local block matcher whose notebook/source was
-not included. The monitored rate and frame cost remain internal statistics and
-are written by headless checks.
+`--mapping-plane-depth-m` is the working distance for dense `cis-to-dvs`
+translation compensation. Tune it to the distance of the surface being
+checked; `0.55` suits the reviewed 0.5-0.6 m checkerboard. Setting it to zero
+uses rotation only. `cis-to-dvs` does not use the other two depth-limit
+options; those apply only to slower `dvs-to-cis`, which uses OpenCV
+`StereoSGBM`. The reviewed offline mapping archive used a separate local block
+matcher whose notebook/source was not included. Monitoring rate and frame cost
+remain internal statistics and are written by headless checks.
 
 The Python environment used for recording needs `cv2` (for example the system
 `python3-opencv` package or `opencv-python-headless`). Without OpenCV the

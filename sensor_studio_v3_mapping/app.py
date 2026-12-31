@@ -69,6 +69,15 @@ def build_parser() -> argparse.ArgumentParser:
         default=25.0,
         help="Maximum mapping-monitor processing rate; frames are dropped",
     )
+    parser.add_argument(
+        "--mapping-plane-depth-m",
+        type=float,
+        default=0.55,
+        help=(
+            "Working distance for dense cis-to-dvs translation compensation; "
+            "0 uses the DSEC far-field pure-rotation approximation"
+        ),
+    )
     return parser
 
 
@@ -189,6 +198,11 @@ def run(args: argparse.Namespace) -> int:
         min_depth_m=args.mapping_min_depth_m,
         max_depth_m=args.mapping_max_depth_m,
         target_fps=args.mapping_fps,
+        plane_depth_m=(
+            None
+            if args.mapping_plane_depth_m <= 0.0
+            else args.mapping_plane_depth_m
+        ),
     )
     mapper.start()
 
@@ -216,6 +230,11 @@ def run(args: argparse.Namespace) -> int:
             args.mapping_max_depth_m,
         ],
         "mapping_target_fps": args.mapping_fps,
+        "mapping_plane_depth_m": (
+            None
+            if args.mapping_plane_depth_m <= 0.0
+            else args.mapping_plane_depth_m
+        ),
     }
     controller = RecordingController(
         sources=sources,

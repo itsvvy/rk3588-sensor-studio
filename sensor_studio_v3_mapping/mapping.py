@@ -100,6 +100,7 @@ class MappingEngine:
         min_depth_m: float = 0.35,
         max_depth_m: float = 5.0,
         enable_depth: bool = True,
+        plane_depth_m: float | None = 0.55,
     ) -> None:
         if cv2 is None:
             raise MappingUnavailable(
@@ -114,6 +115,11 @@ class MappingEngine:
         self.min_depth_m = float(min_depth_m)
         self.max_depth_m = float(max_depth_m)
         self.enable_depth = bool(enable_depth)
+        self.plane_depth_m = (
+            None if plane_depth_m is None else float(plane_depth_m)
+        )
+        if self.plane_depth_m is not None and self.plane_depth_m < 0.05:
+            raise ValueError("稠密映射工作距离必须 >= 0.05 m，或设为 None")
         if not 0.05 <= self.min_depth_m < self.max_depth_m:
             raise ValueError("深度范围不合理")
 
@@ -244,9 +250,11 @@ class MappingEngine:
     def _init_dense_maps(self) -> None:
         """Precompute DSEC-Detection-style dense remaps for same-side pairs.
 
-        Translation is intentionally ignored (pure rotation homography), so
-        the mapping is depth-free and dense. The same-side CIS/DVS baseline is
-        only about 22 mm; parallax remains small while the image stays smooth.
+        When ``plane_depth_m`` is set, each DVS ray intersects a fronto-parallel
+        plane at that working distance and the full calibrated ``R,t`` is used.
+        This is required because the accepted rig has a ~22 mm vertical
+        same-side baseline. ``None`` falls back to the DSEC far-field
+        pure-rotation approximation.
         """
 
         self.dense_remaps: dict[str, tuple[np.ndarray, np.ndarray, float]] = {}
@@ -259,15 +267,31 @@ class MappingEngine:
             points_dvs = np.column_stack(
                 (rays_dvs, np.ones(len(rays_dvs), dtype=np.float64))
             )
-            # Directions only: rotation from target DVS to CIS, no translation.
-            directions_ref = _rotate_to_reference(
-                points_dvs, self.R_ref_from_camera[target]
-            )
-            directions_cis = _rotate_from_reference(
-                directions_ref, self.R_ref_from_camera[source]
-            )
+            if self.plane_depth_m is None:
+                # Far-field DSEC approximation: directions only, no translation.
+                points_ref = _rotate_to_reference(
+                    points_dvs, self.R_ref_from_camera[target]
+                )
+                points_cis = _rotate_from_reference(
+                    points_ref, self.R_ref_from_camera[source]
+                )
+            else:
+                # Inverse plane homography for the dense remap: intersect each
+                # target DVS ray with Z_target = working distance, then use the
+                # complete same-side R,t to find the source CIS pixel.
+                points_target = points_dvs * self.plane_depth_m
+                points_ref = (
+                    _rotate_to_reference(
+                        points_target, self.R_ref_from_camera[target]
+                    )
+                    + self.t_ref_from_camera[target]
+                )
+                points_cis = _rotate_from_reference(
+                    points_ref - self.t_ref_from_camera[source],
+                    self.R_ref_from_camera[source],
+                )
             u, v = self._project_points(
-                directions_cis,
+                points_cis,
                 self.target_K[source],
                 self.target_D[source],
             )
@@ -275,7 +299,7 @@ class MappingEngine:
             # from the calibration-independent hardware contract.
             source_w, source_h = 1280, 720
             valid = (
-                (directions_cis[:, 2] > 1e-6)
+                (points_cis[:, 2] > 1e-6)
                 & np.isfinite(u)
                 & np.isfinite(v)
                 & (u >= 0.0)
@@ -654,8 +678,14 @@ class MappingEngine:
             depth_preview=np.zeros((180, 320, 3), dtype=np.uint8),
             stats={
                 "direction": "cis-to-dvs",
-                "geometry": "dense_rotation_homography",
-                "depth_used": False,
+                "geometry": (
+                    "dense_plane_homography"
+                    if self.plane_depth_m is not None
+                    else "dense_rotation_homography"
+                ),
+                "depth_used": self.plane_depth_m is not None,
+                "per_pixel_depth_used": False,
+                "plane_depth_m": self.plane_depth_m,
                 "dvs_master_source": "cis_left",
                 "dvs_slave_source": "cis_right",
                 "dvs_master_coverage_percent": master_valid_percent,
@@ -836,6 +866,7 @@ class MappingWorker:
         min_depth_m: float = 0.35,
         max_depth_m: float = 5.0,
         target_fps: float = 25.0,
+        plane_depth_m: float | None = 0.55,
     ) -> None:
         if direction not in ENABLED_MAPPING_DIRECTIONS:
             raise ValueError(direction)
@@ -845,6 +876,11 @@ class MappingWorker:
         self.calibration_path = Path(calibration_path)
         self.min_depth_m = float(min_depth_m)
         self.max_depth_m = float(max_depth_m)
+        self.plane_depth_m = (
+            None if plane_depth_m is None else float(plane_depth_m)
+        )
+        if self.plane_depth_m is not None and self.plane_depth_m < 0.05:
+            raise ValueError("稠密映射工作距离必须 >= 0.05 m，或设为 None")
         self.target_period = 1.0 / max(1.0, float(target_fps))
         self._stop = threading.Event()
         self._lock = threading.Lock()
@@ -883,6 +919,7 @@ class MappingWorker:
                 min_depth_m=self.min_depth_m,
                 max_depth_m=self.max_depth_m,
                 enable_depth=self.direction == "dvs-to-cis",
+                plane_depth_m=self.plane_depth_m,
             )
         except Exception as exc:
             self._publish(
