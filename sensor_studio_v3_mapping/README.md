@@ -1,9 +1,9 @@
 # Sensor Studio v3 mapping monitor
 
-`sensor_studio_v3_mapping` is an independent experiment built on the accepted
-`sensor_studio_v3_trailtest` package. It keeps the TRAIL 20 ms settings,
-hot-pixel masks, hardware DVS master/slave synchronization, CIS recording, IMU
-recording, and `SPACE` recording control unchanged.
+`sensor_studio_v3_mapping` is the optional mapping-monitor variant built on the
+accepted `sensor_studio_v3_trailtest` package. It keeps the TRAIL 20 ms
+settings, hot-pixel masks, hardware DVS master/slave synchronization, CIS
+recording, IMU recording, and `SPACE` recording control unchanged.
 
 When `--mapping-direction` is supplied, the launcher opens a second top-level
 GTK window named **DVS Mapping Monitor**. Its content is only the mapping
@@ -20,7 +20,7 @@ recording.
 Choose exactly one direction with the single option:
 
 ```bash
-# CIS stereo depth -> reproject into DVS master and DVS slave
+# Dense CIS left/right RGB -> same-side native DVS master/slave grids
 ./start_sensor_studio_v3_mapping.sh \
   --mapping-direction cis-to-dvs
 
@@ -70,6 +70,29 @@ the only black pixels are positions outside the calibrated CIS/DVS field of
 view overlap (about 13-16% of the native DVS grid in the reviewed sample); they
 are not depth holes. No image is stretched to force the 16:9 CIS and 1:1 DVS
 grids to share a shape.
+
+## Verified behaviour and performance
+
+- On the RK3588 module, `cis-to-dvs` was exercised with the close-range
+  flashing checkerboard. Same-side horizontal alignment was observed; the
+  initial all-vertical offset came from ignoring the 22 mm same-side baseline
+  and was corrected by plane-distance compensation.
+- The main DVS window remains at native 320x320 per camera inside its
+  760x520 window. The mapping window displays each 320x320 panel at 1.5x
+  (480x480 each, 960x480 total) without changing the mapping grid.
+- Sparse depth-point rendering was replaced by a cached dense plane homography.
+  On the macOS CPU development check, processing one reviewed 2560x720 sample
+  frame dropped from about 95 ms/frame to 1.45 ms/frame. This is an offline
+  host measurement, not a guaranteed RK3588 frame rate.
+- The mapping worker consumes the already cleaned DVS preview frames, so hot
+  pixel masks and the 3x3 neighbor filter apply equally to the main and mapping
+  windows. Recorded RAW is not modified.
+
+The dense `cis-to-dvs` route is intended for fast alignment and visual fusion.
+It assumes a fronto-parallel surface at the configured working distance. If a
+scene spans very different depths, a single plane distance cannot align every
+object simultaneously; that case requires a future per-pixel-depth
+`cis-to-dvs` mode. It does not change the separate `dvs-to-cis` route.
 
 ## Mapping options
 

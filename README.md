@@ -23,9 +23,9 @@ portable software distribution.
   cleanup stage in the live preview. The original v3 package remains the
   accepted baseline.
 - `start_sensor_studio_v3_mapping.sh` and `sensor_studio_v3_mapping/`:
-  independent trailtest-based experiment. The single
-  `--mapping-direction cis-to-dvs|dvs-to-cis` option opens a second live
-  mapping monitor; omitting it keeps the accepted trailtest path unchanged.
+  trailtest-based mapping-monitor variant. The single
+  `--mapping-direction cis-to-dvs|dvs-to-cis` option opens a second content-only
+  mapping window; omitting it keeps the accepted trailtest path unchanged.
 - `tests/`: CPU-only unit tests for controller behavior and the native frame
   builder.
 - `environment/requirements.txt`: Python environment snapshot from the RK3588.
@@ -34,6 +34,63 @@ portable software distribution.
 The original standalone scripts and the OpenEB source tree are not included.
 The recorded environment expects the existing `/home/astri/myenv` and
 `/home/astri/openeb` installations on the RK3588 host.
+
+## V3 mapping monitor
+
+`sensor_studio_v3_mapping` adds a separate mapping window without changing the
+main DVS window or the recording pipeline. It uses the accepted five-pose
+four-camera calibration bundled in
+`sensor_studio_v3_mapping/calibration/four_camera_joint.json`.
+
+The primary `cis-to-dvs` route is:
+
+```text
+CIS left  -> dense remap -> DVS master native 320x320 grid
+CIS right -> dense remap -> DVS slave  native 320x320 grid
+```
+
+The dense remap is precomputed once at startup. Each frame performs two
+`cv2.remap` operations and overlays cleaned DVS events using DSEC-Detection
+colours: pure red for OFF and pure blue for ON. There are no detection boxes,
+labels, borders, or depth panels inside the mapping window.
+
+For this vertically stacked rig, full same-side `R,t` is applied to a
+fronto-parallel working plane. This compensates the roughly 22 mm vertical
+CIS/DVS baseline that a rotation-only homography would ignore. The default
+working distance is 0.55 m; tune it when the target distance changes.
+
+The main DVS window remains 760x520 with two native 320x320 views. The mapping
+window shows two 320x320 native results at 1.5x display zoom: 480x480 per side,
+960x480 total. Display zoom does not change processing resolution.
+
+Start the mapping variant:
+
+```bash
+# Fast dense CIS/RGB -> DVS mapping (working distance defaults to 0.55 m)
+./start_sensor_studio_v3_mapping.sh \
+  --mapping-direction cis-to-dvs
+
+# Optional reverse DVS -> CIS-left depth-aware view
+./start_sensor_studio_v3_mapping.sh \
+  --mapping-direction dvs-to-cis
+```
+
+Useful mapping options:
+
+```text
+--mapping-direction off|cis-to-dvs|dvs-to-cis
+--mapping-plane-depth-m 0.55   # 0 uses the far-field rotation-only approximation
+--mapping-fps 25               # maximum worker rate; frames are dropped when busy
+--mapping-min-depth-m 0.35     # dvs-to-cis only
+--mapping-max-depth-m 5.0      # dvs-to-cis only
+```
+
+The mapping worker consumes the same preview frames as the main DVS window, so
+the hot-pixel masks and 3x3 neighbor cleanup apply to both. It never modifies
+recorded RAW. The fast `cis-to-dvs` route requires `cv2`; see
+[`environment/requirements_mapping.txt`](environment/requirements_mapping.txt)
+and the detailed
+[`sensor_studio_v3_mapping/README.md`](sensor_studio_v3_mapping/README.md).
 
 ## Recorded hardware
 
